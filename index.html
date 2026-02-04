@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Halo Agent Console</title>
+
+<!-- EventSource Polyfill -->
+<script src="https://unpkg.com/event-source-polyfill/src/eventsource.min.js"></script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+
+<style>
+    :root {
+        --bg: #0b0f1a;
+        --bg-2: #111827;
+        --panel: rgba(15, 23, 42, 0.7);
+        --panel-solid: #0f172a;
+        --stroke: rgba(148, 163, 184, 0.18);
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #22d3ee;
+        --accent-2: #38bdf8;
+        --warn: #f59e0b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(1200px 800px at 70% -10%, rgba(56, 189, 248, 0.14), transparent 60%),
+                    radial-gradient(900px 600px at -10% 10%, rgba(34, 211, 238, 0.14), transparent 55%),
+                    var(--bg);
+        font-family: "IBM Plex Sans", Arial, sans-serif;
+        color: var(--text);
+        display: grid;
+        place-items: center;
+        padding: 24px;
+    }
+
+    .shell {
+        width: min(920px, 100%);
+        background: var(--panel);
+        border: 1px solid var(--stroke);
+        border-radius: 20px;
+        backdrop-filter: blur(12px);
+        box-shadow: 0 30px 80px rgba(2, 6, 23, 0.6);
+        overflow: hidden;
+        position: relative;
+    }
+
+    .shell::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(120deg, rgba(56, 189, 248, 0.05), transparent 40%, rgba(34, 211, 238, 0.08));
+        pointer-events: none;
+    }
+
+    .header {
+        padding: 20px 24px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: rgba(2, 6, 23, 0.55);
+        border-bottom: 1px solid var(--stroke);
+    }
+
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-family: "Space Grotesk", sans-serif;
+        letter-spacing: 0.2px;
+    }
+
+    .brand-badge {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        display: grid;
+        place-items: center;
+        color: #001018;
+        font-weight: 700;
+        box-shadow: 0 6px 20px rgba(34, 211, 238, 0.35);
+    }
+
+    .brand h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+    }
+
+    .brand p {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+    }
+
+    .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--stroke);
+        background: rgba(15, 23, 42, 0.8);
+        font-size: 12px;
+        color: var(--muted);
+    }
+
+    .status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 10px rgba(34, 211, 238, 0.7);
+    }
+
+    .content {
+        display: grid;
+        grid-template-columns: 1fr;
+    }
+
+    .controls {
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--stroke);
+        display: grid;
+        gap: 12px;
+        background: rgba(2, 6, 23, 0.45);
+    }
+
+    .field {
+        display: grid;
+        gap: 6px;
+    }
+
+    .field label {
+        font-size: 12px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+    }
+
+    .field input {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--stroke);
+        background: rgba(15, 23, 42, 0.85);
+        color: var(--text);
+        outline: none;
+    }
+
+    .chat-body {
+        height: 520px;
+        padding: 18px 24px 10px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .bubble {
+        max-width: 80%;
+        padding: 12px 14px;
+        border-radius: 14px;
+        line-height: 1.5;
+        font-size: 14px;
+        animation: fadeIn 0.2s ease-in;
+        white-space: pre-wrap;
+    }
+
+    .user {
+        align-self: flex-end;
+        background: linear-gradient(140deg, #2563eb, #38bdf8);
+        color: #f8fafc;
+        border-bottom-right-radius: 6px;
+    }
+
+    .bot {
+        align-self: flex-start;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.15);
+        border-bottom-left-radius: 6px;
+    }
+
+    .status {
+        font-size: 12px;
+        color: var(--muted);
+        font-style: italic;
+        margin-left: 4px;
+    }
+
+    .chat-footer {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 10px;
+        padding: 16px 24px 20px;
+        border-top: 1px solid var(--stroke);
+        background: rgba(2, 6, 23, 0.5);
+    }
+
+    .chat-footer textarea {
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--stroke);
+        outline: none;
+        background: rgba(15, 23, 42, 0.9);
+        color: var(--text);
+        resize: none;
+        font-family: inherit;
+        min-height: 48px;
+        max-height: 160px;
+    }
+
+    .chat-footer button {
+        padding: 12px 18px;
+        border-radius: 12px;
+        border: none;
+        cursor: pointer;
+        background: linear-gradient(120deg, var(--accent), var(--accent-2));
+        color: #001018;
+        font-weight: 600;
+        font-family: "Space Grotesk", sans-serif;
+        letter-spacing: 0.3px;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .chat-footer button:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 8px 24px rgba(34, 211, 238, 0.25);
+    }
+
+    .chat-footer button:active {
+        transform: translateY(0);
+    }
+
+    .hint {
+        font-size: 12px;
+        color: var(--muted);
+    }
+
+    .warn {
+        color: var(--warn);
+    }
+
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 640px) {
+        body { padding: 12px; }
+        .chat-body { height: 420px; }
+        .header { flex-direction: column; align-items: flex-start; gap: 12px; }
+        .chat-footer { grid-template-columns: 1fr; }
+        .chat-footer button { width: 100%; }
+    }
+</style>
+</head>
+
+<body>
+
+<div class="shell">
+    <div class="header">
+        <div class="brand">
+            <div class="brand-badge">HA</div>
+            <div>
+                <h1>Halo Agent Console</h1>
+                <p>Streaming insights from your operational data</p>
+            </div>
+        </div>
+        <div class="status-pill" id="globalStatus">
+            <span class="status-dot"></span>
+            <span>Ready</span>
+        </div>
+    </div>
+
+    <div class="content">
+        <div class="controls">
+            <div class="field">
+                <label for="token">Access Token</label>
+                <input id="token" type="password" placeholder="Paste your Bearer token" />
+            </div>
+            <div class="hint">Tip: tokens are never stored. Paste once per session.</div>
+        </div>
+
+        <div id="chat" class="chat-body"></div>
+
+        <div class="chat-footer">
+            <textarea id="msg" rows="1" placeholder="Ask about production, measurements, or assets…"></textarea>
+            <button onclick="sendMessage()">Send</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const chatBox = document.getElementById("chat");
+const globalStatus = document.getElementById("globalStatus");
+const input = document.getElementById("msg");
+const tokenInput = document.getElementById("token");
+
+function setGlobalStatus(text, isWarn = false) {
+    globalStatus.querySelector("span:last-child").innerText = text;
+    globalStatus.classList.toggle("warn", isWarn);
+}
+
+function addBubble(text, cls) {
+    const div = document.createElement("div");
+    div.className = `bubble ${cls}`;
+    div.innerText = text;
+    chatBox.appendChild(div);
+    chatBox.scrollTop = chatBox.scrollHeight;
+    return div;
+}
+
+function autoResize() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+}
+
+input.addEventListener("input", autoResize);
+
+function sendMessage() {
+    const message = input.value.trim();
+    if (!message) return;
+
+    const token = tokenInput.value.trim();
+    if (!token) {
+        setGlobalStatus("Add access token", true);
+        return;
+    }
+
+    input.value = "";
+    autoResize();
+    addBubble(message, "user");
+
+    const evtSource = new EventSourcePolyfill(
+        `http://localhost:5000/agent/chat?msg=${encodeURIComponent(message)}`,
+        {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${token}`,
+                "Content-Type": "application/json"
+            },
+            heartbeatTimeout: 60000
+        }
+    );
+
+    const statusEl = document.createElement("div");
+    statusEl.className = "status";
+    statusEl.innerText = "🤖 Agent is thinking...";
+    chatBox.appendChild(statusEl);
+
+    let botText = "";
+    let botBubble = null;
+    setGlobalStatus("Streaming", false);
+
+    evtSource.onmessage = (event) => {
+        if (event.data === "[DONE]") {
+            evtSource.close();
+            statusEl.remove();
+            if (!botBubble) {
+                addBubble(botText, "bot");
+            }
+            setGlobalStatus("Ready", false);
+            return;
+        }
+
+        botText += event.data;
+
+        if (!botBubble) {
+            botBubble = addBubble("", "bot");
+        }
+        botBubble.innerText = botText;
+        chatBox.scrollTop = chatBox.scrollHeight;
+    };
+
+    evtSource.addEventListener("status", (event) => {
+        statusEl.innerText = "🤖 " + event.data;
+    });
+
+    evtSource.onerror = () => {
+        statusEl.innerText = "⚠ Connection lost";
+        setGlobalStatus("Disconnected", true);
+        evtSource.close();
+    };
+}
+
+input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
+});
+</script>
+
+</body>
+</html>
